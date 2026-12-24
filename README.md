@@ -3,6 +3,7 @@
 | Dosya | Görevi |
 |---|---|
 | `index.html` | Site: şehir arama, anlık durum, uyarılar, 1-3-6-12 saat yağış, kar özeti, 10 gün, model seçimi ve karşılaştırma, kış sinyali |
+| `sinir.json` | Tahmin haritasındaki kıyı ve ülke sınırları (Natural Earth, kamu malı) |
 | `uyari.py` | Tahmini düzenli kontrol eder, uyarı varsa telefona bildirim yollar |
 | `uyari_ayar.json` | Bildirim alınacak şehirler ve ayarlar |
 | `.github/workflows/hava-uyari.yml` | `uyari.py`'yi GitHub'da otomatik çalıştıran zamanlayıcı |
