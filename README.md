@@ -3,7 +3,7 @@
 | Dosya | Görevi |
 |---|---|
 | `index.html` | Site: şehir arama, anlık durum, uyarılar, 1-3-6-12 saat yağış, kar özeti, 10 gün, model seçimi ve karşılaştırma, kış sinyali |
-| `uyari.py` | 30 dakikada bir tahmini kontrol eder, uyarı varsa telefona bildirim yollar |
+| `uyari.py` | Tahmini düzenli kontrol eder, uyarı varsa telefona bildirim yollar |
 | `uyari_ayar.json` | Bildirim alınacak şehirler ve ayarlar |
 | `.github/workflows/hava-uyari.yml` | `uyari.py`'yi GitHub'da otomatik çalıştıran zamanlayıcı |
 
@@ -35,6 +35,8 @@
 ```
 
 ## Bilinmesi gerekenler
-- GitHub zamanlanmış görevleri yoğun saatlerde birkaç dakika gecikebilir; bildirim anlık değil, en fazla ~30-40 dk gecikmeli gelir.
+- GitHub zamanlanmış görevlerin çoğunu atlayabilir; kontroller arasında saatler geçebilir (Aralık 2026'da ortanca ~5 saat). Kesin aralık için görevleri dışarıdan bir zamanlayıcıyla (`workflow_dispatch`) tetiklemek gerekir.
+- Tahmin alınamaz ya da bildirim gönderilemezse görev kırmızı (başarısız) biter.
+- Şehirler ve seviye, dosya yerine GitHub **Variables** ile de verilebilir: `UYARI_SEHIRLER`, `UYARI_SEVIYE`.
 - Herkese açık depolarda 60 gün hiç değişiklik yapılmazsa GitHub zamanlayıcıyı durdurur; e-posta gelir, **Actions** sekmesinden tekrar etkinleştirilir.
 - Uyarılar model verisinden otomatik üretilir, resmî değildir. Resmî uyarılar: mgm.gov.tr

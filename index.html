@@ -313,6 +313,7 @@ async function getir(){
   j._modelId = t.id; return j;
 }
 /* Model adı denemesi: kabul edilen ilk adı kullan, tarayıcıda hatırla */
+const KOTA = "Open-Meteo istek sınırı doldu";
 async function modelIstek(url, anahtar, adaylar, params, kontrol="temperature_2m"){
   const bilinen = ls.get("mid_"+anahtar, undefined);
   const sira = bilinen !== undefined && adaylar.includes(bilinen) ? [bilinen, ...adaylar.filter(a=>a!==bilinen)] : adaylar;
@@ -320,7 +321,9 @@ async function modelIstek(url, anahtar, adaylar, params, kontrol="temperature_2m
   for(const id of sira){
     const p = new URLSearchParams(params); if(id) p.set("models", id);
     try{
-      const r = await fetch(url + "?" + p), j = await r.json();
+      const r = await fetch(url + "?" + p);
+      if(r.status === 429){ sonHata = KOTA; break; }   // sınır doldu: diğer adları denemek kotayı boşa harcar
+      const j = await r.json();
       if(!r.ok || j.error){ sonHata = j.reason || ("HTTP " + r.status); continue; }
       const j0 = Array.isArray(j) ? j[0] : j;
       const ilk = j0.hourly ? Object.keys(j0.hourly).find(k => k.startsWith(kontrol)) : null;
@@ -330,14 +333,53 @@ async function modelIstek(url, anahtar, adaylar, params, kontrol="temperature_2m
   }
   throw new Error(sonHata);
 }
+/* Son başarılı tahmin saklanır; canlı veri alınamazsa şimdiki saate kaydırılıp gösterilir */
+const SON_SAAT = 24;
+function sonKaydet(j){ ls.set("hava_son", {lat:yer.lat, lon:yer.lon, model, zaman:Date.now(), veri:j}); }
+function sonGetir(){
+  const k = ls.get("hava_son", null);
+  if(!k || k.lat !== yer.lat || k.lon !== yer.lon || k.model !== model || Date.now() - k.zaman > SON_SAAT*3600*1000) return null;
+  const d = k.veri, h = d.hourly, g = d.daily;
+  const simdi = new Date(Date.now() + (d.utc_offset_seconds||0)*1000).toISOString().slice(0,16);
+  const i = h.time.indexOf(simdi.slice(0,13)+":00"), gun = g.time.indexOf(simdi.slice(0,10));
+  if(i < 0 || gun < 0) return null;
+  for(const a of Object.keys(g)) g[a] = g[a].slice(gun);   // geçmiş günleri at
+  // Anlık ölçümler bayat: saatlik tahminden bilinenleri al, kalanını boş bırak
+  d.current = {time:simdi, temperature_2m:h.temperature_2m[i], weather_code:h.weather_code[i], pressure_msl:h.pressure_msl[i], wind_gusts_10m:h.wind_gusts_10m[i],
+    is_day: simdi >= g.sunrise[0] && simdi < g.sunset[0] ? 1 : 0,
+    relative_humidity_2m:null, apparent_temperature:null, precipitation:null, cloud_cover:null, wind_speed_10m:null, wind_direction_10m:null};
+  d._eski = k.zaman; return d;
+}
+function ekranBosalt(mesaj){
+  veri = veriHam = null;
+  $("anlik").innerHTML = `<div><h1 class="yer">${esc(yer.ad)}<small>${esc(yer.ek||"")}</small></h1><div class="his">${esc(mesaj)}</div></div>`;
+  ["uyarilar","yag","kar","gunler","grafik"].forEach(id => $(id).innerHTML = ""); $("mnot").textContent = "";
+  document.title = yer.ad + " — Hava Durumu"; favCiz();
+}
+let yukleNo = 0;
 async function yukle(){
+  const no = ++yukleNo;
   $("zaman").textContent = "Güncelleniyor…";
   kveri = null; kisYenile(); dogYenile();
   radarKur();
   gozlemYukle(); mgmYukle();
-  try { veriHam = await getir(); veri = veriHam; sonGuncelleme = Date.now(); duzeltUygula(); ciz(); gozlemCiz(); mgmTablo(); anlikDurumGozlem(); karsilastir();
-        if(duzeltAktif && KARSILASTIR.includes(model)) dogHesapla(); }
-  catch(e){ $("zaman").textContent = "Veri alınamadı (" + e.message + "). İnternet bağlantını kontrol edip yenile."; }
+  let gelen, hata = null;
+  try{ gelen = await getir(); if(no !== yukleNo) return; sonGuncelleme = Date.now(); sonKaydet(gelen); }
+  catch(e){
+    if(no !== yukleNo) return;   // bu sırada başka şehir/model seçildi
+    hata = e; gelen = sonGetir();
+  }
+  if(!gelen){
+    const neden = hata.message === KOTA ? "Günlük, saatlik ya da dakikalık sınır dolmuş olabilir; bir süre sonra yenile." : "İnternet bağlantını kontrol edip yenile.";
+    ekranBosalt("Tahmin alınamadı"); gozlemCiz(); mgmTablo();
+    $("zaman").textContent = `Veri alınamadı (${hata.message}). ${neden}`;
+    $("kdurum").textContent = "Karşılaştırma alınamadı."; ["kac","kgrafik","ktab"].forEach(id => $(id).innerHTML = "");
+    return;
+  }
+  if(gelen._eski){ gelen._hata = hata.message; sonGuncelleme = gelen._eski; }
+  veriHam = gelen;
+  duzeltUygula(); ciz(); gozlemCiz(); mgmTablo(); anlikDurumGozlem(); karsilastir();
+  if(duzeltAktif && KARSILASTIR.includes(model)) dogHesapla();
 }
 
 /* ---------- hesaplar ---------- */
@@ -394,7 +436,7 @@ function ciz(){
       <div class="durum">${KOD[c.weather_code]||"–"}</div><div class="dkay" id="dkay">Durum: model tahmini</div><div class="his">Hissedilen ${yuv(c.apparent_temperature)}° · Bugün ${yuv(g.temperature_2m_min[0])}° / ${yuv(g.temperature_2m_max[0])}°</div></div></div></div>
     <div class="olcum">
       <div class="olc"><span>Basınç</span><b>${yuv(c.pressure_msl)} hPa</b><span>${egilim} (3 sa: ${basEgilim>=0?"+":""}${yuv(basEgilim,1)})</span></div>
-      <div class="olc"><span>Rüzgâr</span><b><span class="ok" style="transform:rotate(${c.wind_direction_10m+180}deg)">↑</span> ${yuv(c.wind_speed_10m)} km/sa</b><span>${YON[yonI]} · hamle ${yuv(c.wind_gusts_10m)}</span></div>
+      <div class="olc"><span>Rüzgâr</span><b>${c.wind_direction_10m==null ? "" : `<span class="ok" style="transform:rotate(${c.wind_direction_10m+180}deg)">↑</span> `}${yuv(c.wind_speed_10m)} km/sa</b><span>${c.wind_direction_10m==null ? "" : YON[yonI] + " · "}hamle ${yuv(c.wind_gusts_10m)}</span></div>
       <div class="olc"><span>Nem</span><b>%${yuv(c.relative_humidity_2m)}</b><span>Bulut %${yuv(c.cloud_cover)}</span></div>
       <div class="olc"><span>Şu an yağış</span><b>${yuv(c.precipitation,1)} mm</b><span>son 15 dk</span></div>
       <div class="olc"><span>Gün doğumu</span><b>${g.sunrise[0].slice(11)}</b><span>batımı ${g.sunset[0].slice(11)}</span></div>
@@ -403,7 +445,7 @@ function ciz(){
   const z = new Date(sonGuncelleme);
   $("mnot").textContent = (model==="auto" ? "Open-Meteo bölgeye göre en iyi modelleri birleştirir" : `Tahmin: ${d._modelId}${d._yedek?" (saatlik veri otomatik)":""} · anlık değerler: otomatik`) + duzeltNotu();
   $("tablo-baslik").innerHTML = `10 günlük tahmin <small>${esc(MODELLER[model].ad)}${d._duzeltme ? " · yerel düzeltmeli" : ""}</small>`;
-  $("zaman").innerHTML = `<span id="modelzaman">Model hesabı (ölçüm değil): ${c.time.slice(11,16)}</span><span>Sayfa güncellendi: ${z.toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}</span>`;
+  $("zaman").innerHTML = `<span id="modelzaman">Model hesabı (ölçüm değil): ${c.time.slice(11,16)}</span><span>${d._eski ? `Canlı veri alınamadı (${esc(d._hata||"bağlantı")}) · son kayıtlı tahmin: ${z.toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}` : `Sayfa güncellendi: ${z.toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}`}</span>`;
 
   $("uyarilar").innerHTML = u.map(([r,b,a]) => `<div class="uyari ${r}" role="alert"><i style="background:var(--${r})"></i><div><b>${esc(b)}</b><span>${esc(a)}</span></div></div>`).join("");
 
@@ -460,7 +502,12 @@ const gozlemci = new ResizeObserver(grafik); gozlemci.observe($("fig"));
 
 /* ---------- model karşılaştırma ---------- */
 const kgoster = ls.get("hava_kgoster", {});
+const KV_DK = 60;   // modeller saatte birden sık değişmez; 10 dakikada bir yeniden indirme
 async function karsilastir(){
+  const no = yukleNo, yk = yer.lat + "," + yer.lon, eski = ls.get("hava_kv", null);
+  const kDurum = eksik => $("kdurum").textContent = eksik.length ? "Alınamayan: " + eksik.join(", ") : "Kalın çizgi: deterministik model · gölgeli bant: ensemble %10–90 aralığı";
+  if(eski && eski.yk === yk && eski.gun === new Date().toLocaleDateString("sv-SE") && Date.now() - eski.zaman < KV_DK*60*1000){
+    kveri = eski.kv; kDurum([]); kacCiz(); kgrafik(); ktablo(); karKarti(); return; }
   $("kdurum").textContent = "Karşılaştırma yükleniyor…";
   const temel = {latitude:yer.lat, longitude:yer.lon, timezone:"auto", forecast_days:10,
     hourly:"temperature_2m,precipitation", daily:"temperature_2m_max,temperature_2m_min,precipitation_sum"};
@@ -468,12 +515,15 @@ async function karsilastir(){
   const isler = [
     ...KARSILASTIR.map(k => modelIstek("https://api.open-meteo.com/v1/forecast", "k_"+k, MODELLER[k].aday, temel).then(r=>["d",k,r.json])),
     ...Object.keys(ENSEMBLE).map(k => modelIstek("https://ensemble-api.open-meteo.com/v1/ensemble", "e_"+k, ENSEMBLE[k].aday, ens).then(r=>["e",k,r.json]))];
-  const sonuc = await Promise.allSettled(isler), kv = {det:{}, ens:{}}, eksik = [];
+  const sonuc = await Promise.allSettled(isler);
+  if(no !== yukleNo) return;
+  const kv = {det:{}, ens:{}}, eksik = [];
   sonuc.forEach((r,n) => { if(r.status==="fulfilled"){ const [t,k,j] = r.value; (t==="d"?kv.det:kv.ens)[k] = j; }
     else eksik.push(n < KARSILASTIR.length ? MODELLER[KARSILASTIR[n]].ad : Object.values(ENSEMBLE)[n-KARSILASTIR.length].ad); });
   for(const [k,j] of Object.entries(kv.ens)) kv.ens[k] = ensembleOzet(j);
   kveri = kv;
-  $("kdurum").textContent = eksik.length ? "Alınamayan: " + eksik.join(", ") : "Kalın çizgi: deterministik model · gölgeli bant: ensemble %10–90 aralığı";
+  if(!eksik.length) ls.set("hava_kv", {yk, gun:new Date().toLocaleDateString("sv-SE"), zaman:Date.now(), kv});
+  kDurum(eksik);
   kacCiz(); kgrafik(); ktablo(); karKarti();
 }
 function uyeler(h, ad){ return Object.keys(h).filter(k => k===ad || new RegExp("^"+ad+"_member\\d+").test(k)).map(k => h[k]); }
@@ -934,11 +984,14 @@ function oneriGoster(liste){
   kutu.style.display = "block";
   kutu.querySelectorAll("button").forEach(b => b.onclick = () => sec(liste[+b.dataset.k]));
 }
+function yerAyarla(y, adres=true){   // adresteki #şehir hep seçili yerle aynı kalsın
+  yer = y; ls.set("hava_yer", yer);
+  history.replaceState(null, "", adres ? "#" + encodeURIComponent(yer.ad) : location.pathname + location.search);
+}
 function sec(y){
-  yer = {ad:y.name, ek:[y.admin1,y.country].filter(Boolean).join(", "), lat:y.latitude, lon:y.longitude};
-  ls.set("hava_yer", yer);
+  yerAyarla({ad:y.name, ek:[y.admin1,y.country].filter(Boolean).join(", "), lat:y.latitude, lon:y.longitude});
   const f = ls.get("hava_fav", []).filter(x => x.ad !== yer.ad); f.unshift(yer); ls.set("hava_fav", f.slice(0,6));
-  $("oneri").style.display = "none"; $("q").value = ""; history.replaceState(null, "", "#" + encodeURIComponent(yer.ad));
+  $("oneri").style.display = "none"; $("q").value = "";
   yukle();
 }
 $("q").addEventListener("input", e => { clearTimeout(aramaZaman); const m = e.target.value.trim();
@@ -951,14 +1004,13 @@ $("yenile").onclick = yukle;
 $("konum").onclick = () => {
   if(!navigator.geolocation) return;
   navigator.geolocation.getCurrentPosition(async p => {
-    yer = {ad:"Konumum", ek:"", lat:+p.coords.latitude.toFixed(4), lon:+p.coords.longitude.toFixed(4)};
-    ls.set("hava_yer", yer); yukle();
+    yerAyarla({ad:"Konumum", ek:"", lat:+p.coords.latitude.toFixed(4), lon:+p.coords.longitude.toFixed(4)}, false); yukle();
   }, () => { $("zaman").textContent = "Konum izni verilmedi; şehir adıyla arayabilirsin."; }, {timeout:10000});
 };
 function favCiz(){
   const f = ls.get("hava_fav", []);
   $("favs").innerHTML = f.map((y,k) => `<button class="fav${y.ad===yer.ad?" aktif":""}" data-k="${k}">${esc(y.ad)}</button>`).join("");
-  $("favs").querySelectorAll(".fav").forEach(b => b.onclick = () => { yer = f[+b.dataset.k]; ls.set("hava_yer", yer); yukle(); });
+  $("favs").querySelectorAll(".fav").forEach(b => b.onclick = () => { yerAyarla(f[+b.dataset.k]); yukle(); });
 }
 
 /* ---------- MGM il merkezleri (mgm.json, MGM izniyle; kaynak gösterimi zorunlu) ---------- */
@@ -1074,7 +1126,8 @@ function gozlemCiz(){
   const now = Date.now()/1000;
   const liste = gozlemVeri.istasyonlar.filter(s => now - s.zaman < 6*3600)
     .map(s => ({...s, km: mesafe(yer.lat, yer.lon, s.lat, s.lon)})).sort((a,b) => a.km - b.km).slice(0,4);
-  if(!liste.length){ $("gozlem").innerHTML = '<div class="durumyok">Son 6 saatte yakında gözlem yayınlayan istasyon yok.</div>'; return; }
+  if(!liste.length){ $("gozlem").innerHTML = '<div class="durumyok">' + (now - gozlemVeri.guncel > 6*3600
+    ? `Gözlem dosyası ${Math.round((now - gozlemVeri.guncel)/3600)} saattir güncellenmedi (GitHub zamanlayıcısı gecikiyor).` : "Son 6 saatte yakında gözlem yayınlayan istasyon yok.") + '</div>'; return; }
   const s = liste.find(x => x.id === gozlemSecili) || liste[0];
   const dk = Math.round((now - s.zaman)/60), saat = new Date(s.zaman*1000).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"});
   const gk = gokyuzu(s), olay = (s.hava||[]).map(havaCoz).filter(Boolean);
@@ -1267,11 +1320,13 @@ $("rkaydir").oninput = e => { radarDur(); radarGoster(+e.target.value); };
 new IntersectionObserver(e => { radar.gorunur = e[0].isIntersecting || radar.gorunur; if(e[0].isIntersecting) radarKur(); }, {rootMargin:"200px"}).observe($("radar"));
 
 /* ---------- başlangıç ve otomatik yenileme ---------- */
-(async () => {
-  const h = decodeURIComponent(location.hash.slice(1) || "");
+async function adrestenAc(ilk){
+  let h = ""; try{ h = decodeURIComponent(location.hash.slice(1)); }catch(_){}
   if(h && h !== yer.ad){ try{ const l = await ara(h); if(l.length){ sec(l[0]); return; } }catch(_){} }
-  yukle();
-})();
+  if(ilk) yukle();
+}
+adrestenAc(true);
+window.addEventListener("hashchange", () => adrestenAc(false));   // site açıkken bildirime dokununca
 setInterval(() => { if(document.visibilityState === "visible") yukle(); }, 10*60*1000);
 document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && Date.now()-sonGuncelleme > 5*60*1000) yukle(); });
 }

@@ -2,7 +2,11 @@ name: Hava uyarısı
 
 on:
   schedule:
-    - cron: "*/30 * * * *"      # 30 dakikada bir (GitHub birkaç dakika gecikebilir)
+    # GitHub zamanlanmış çalışmaların çoğunu atlıyor; yoğun :00/:30 yerine ara dakikalarda sık dene
+    - cron: "4,14,24,34,44,54 * * * *"
+  workflow_run:                  # diğer görevler çalıştıkça da kontrol et
+    workflows: ["Gözlem verisi (METAR)", "MGM son durum"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       test:
@@ -39,6 +43,8 @@ jobs:
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           SITE_URL: ${{ vars.SITE_URL }}
+          UYARI_SEHIRLER: ${{ vars.UYARI_SEHIRLER }}
+          UYARI_SEVIYE: ${{ vars.UYARI_SEVIYE }}
           TEST: ${{ inputs.test }}
 
       - name: Durumu kaydet

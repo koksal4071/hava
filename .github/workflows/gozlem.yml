@@ -2,7 +2,7 @@ name: Gözlem verisi (METAR)
 
 on:
   schedule:
-    - cron: "12,42 * * * *"   # Türkiye METAR'ları genelde :20 ve :50'de (UTC'de aynı dakika) yayınlanır
+    - cron: "8,23,38,53 * * * *"   # Türkiye METAR'ları genelde :20 ve :50'de (UTC'de aynı dakika) yayınlanır
   workflow_dispatch:
 
 permissions:

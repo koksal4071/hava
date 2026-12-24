@@ -1,5 +1,5 @@
 """
-Hava uyarı bildirimi — GitHub Actions'ta 30 dakikada bir çalışır.
+Hava uyarı bildirimi — GitHub Actions'ta zamanlanmış çalışır.
 
 uyari_ayar.json'daki şehirler için Open-Meteo tahminini indirir, sitedeki
 (index.html) uyarı kurallarının aynısını uygular ve yeni bir uyarı varsa
@@ -18,6 +18,7 @@ Ortam değişkenleri:
 import json
 import os
 import sys
+import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
@@ -37,26 +38,38 @@ def yuv(x, d=0):
 
 # ---------------- veri ----------------
 
+def al(url, params, deneme=3):
+    """Geçici hatalarda (bağlantı, 429, 5xx) bekleyip yeniden dener."""
+    for n in range(deneme):
+        try:
+            r = OTURUM.get(url, params=params, timeout=30)
+            if r.status_code != 429 and r.status_code < 500:
+                r.raise_for_status()
+                return r.json()
+            hata = f"HTTP {r.status_code}: {r.text[:150]}"
+        except (requests.ConnectionError, requests.Timeout) as e:
+            hata = f"{type(e).__name__}: {e}"
+        if n < deneme - 1:
+            time.sleep(15 * (n + 1))
+    raise RuntimeError(hata)
+
+
 def konum_bul(sehir):
     if isinstance(sehir, dict) and "lat" in sehir:
         return sehir["ad"], sehir["lat"], sehir["lon"]
     ad = sehir if isinstance(sehir, str) else sehir["ad"]
-    r = OTURUM.get("https://geocoding-api.open-meteo.com/v1/search",
-                   params={"name": ad, "count": 1, "language": "tr", "format": "json"}, timeout=30)
-    r.raise_for_status()
-    sonuc = r.json().get("results") or []
+    sonuc = al("https://geocoding-api.open-meteo.com/v1/search",
+               {"name": ad, "count": 1, "language": "tr", "format": "json"}).get("results") or []
     if not sonuc:
         raise ValueError(f"'{ad}' bulunamadı")
     return ad, sonuc[0]["latitude"], sonuc[0]["longitude"]
 
 
 def tahmin(lat, lon):
-    r = OTURUM.get("https://api.open-meteo.com/v1/forecast", timeout=60, params={
+    return al("https://api.open-meteo.com/v1/forecast", {
         "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": 3,
         "current": "temperature_2m",
         "hourly": "temperature_2m,precipitation,precipitation_probability,snowfall,weather_code,wind_gusts_10m"})
-    r.raise_for_status()
-    return r.json()
 
 
 # ---------------- kurallar (index.html ile aynı) ----------------
@@ -158,12 +171,14 @@ def main():
         durum = {}
     simdi = datetime.now(timezone.utc)
 
+    hatalar = []
     for sehir in ayar["sehirler"]:
         try:
             ad, lat, lon = konum_bul(sehir)
             liste = uyarilar(tahmin(lat, lon))
         except Exception as e:
-            print(f"⚠️  {sehir}: {e}")
+            print(f"::error::{sehir}: tahmin alınamadı: {e}")
+            hatalar.append(str(sehir))
             continue
         sd = durum.setdefault(ad, {})
         for seviye, anahtar, baslik, aciklama, etiket in liste:
@@ -175,7 +190,13 @@ def main():
             print(f"{ad}: {seviye.upper():8s} {baslik} {'→ GÖNDER' if yeni else '(daha önce gönderildi)'}")
             if yeni:
                 tik = f"{site.rstrip('#')}#{urllib.parse.quote(ad)}" if site else None
-                gonder(konu, f"{ad}: {baslik}", aciklama, seviye, etiket, tik)
+                try:
+                    gonder(konu, f"{ad}: {baslik}", aciklama, seviye, etiket, tik)
+                except requests.RequestException as e:
+                    # konu adı günlüğe yazılmasın diye yalnız hata türü
+                    print(f"::error::{ad}: bildirim gönderilemedi: {type(e).__name__}")
+                    hatalar.append(ad)
+                    continue
                 sd[anahtar] = {"seviye": seviye, "zaman": simdi.isoformat()}
         if not liste:
             print(f"{ad}: uyarı yok")
@@ -186,6 +207,8 @@ def main():
                      if simdi - datetime.fromisoformat(v["zaman"]) < timedelta(days=2)}
     with open(DURUM_DOSYA, "w", encoding="utf-8") as f:
         json.dump(durum, f, ensure_ascii=False, indent=1)
+    if hatalar:  # görev "başarılı" görünmesin; GitHub e-posta gönderir
+        sys.exit("Tamamlanamadı: " + ", ".join(hatalar))
 
 
 if __name__ == "__main__":
