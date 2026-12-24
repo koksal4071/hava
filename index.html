@@ -80,7 +80,8 @@ body{padding-left:var(--ray);padding-bottom:var(--alt)}
 .ray{right:auto;top:0;height:auto;width:var(--ray);flex-direction:column;border-top:0;border-right:1px solid var(--cizgi);padding:12px 0;gap:4px;overflow-y:auto}
 .ray a{flex:none;height:62px}.ray .marka{display:grid;place-items:center;height:56px;color:var(--mavi)}.ray .marka svg{width:34px;height:34px}
 .ustbar{grid-template-columns:minmax(260px,360px) minmax(0,auto);justify-content:start;left:14px;right:14px;top:14px}
-.hdug{right:14px;top:14px}.panel{left:14px;right:14px;bottom:14px;padding:12px 16px}.gunser{font-size:12px}}
+.hdug{right:14px;top:84px}.panel{left:14px;right:14px;bottom:14px;padding:12px 16px}.gunser{font-size:12px}}
+@media(min-width:900px) and (orientation:portrait){.sahne{height:min(100svh,1000px)}}
 .oneri{position:absolute;top:58px;left:0;right:0;background:var(--kart);color:var(--ink);border-radius:12px;
 box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:5;overflow:hidden;display:none}
 .oneri button{display:block;width:100%;text-align:left;padding:12px 16px;border:0;background:none;color:inherit;cursor:pointer;border-bottom:1px solid var(--cizgi)}
@@ -501,7 +502,8 @@ function ciz(){
       <div class="o">${p.olas==null?"Olasılık –":"Olasılık %"+p.olas}${p.kar>0.05?` · kar ${yuv(p.kar,1)} cm`:""}${p.simsek?" · gök gürültülü":""}</div>
       <div class="cub"><div style="width:${yuzde}%"></div></div></div>`;}).join("");
 
-  $("gunler").innerHTML = g.time.map((t,k) => {
+  const dolu = g.time.reduce((a,_,k) => g.temperature_2m_max[k] != null || g.temperature_2m_min[k] != null ? k+1 : a, 0);
+  $("gunler").innerHTML = g.time.slice(0, dolu).map((t,k) => {
     const dt = new Date(t+"T12:00"), uz = k==0 ? "Bugün" : k==1 ? "Yarın" : GUN[dt.getDay()], ad = `<span class="uzun">${uz}</span><span class="kisa">${k<2?uz:GUNK[dt.getDay()]}</span>`;
     const mins = g.temperature_2m_min.filter(v=>v!=null), maxs = g.temperature_2m_max.filter(v=>v!=null);
     const lo = Math.min(...mins), hi = Math.max(...maxs), w = hi-lo || 1, var_ = g.temperature_2m_min[k]!=null && g.temperature_2m_max[k]!=null;
@@ -514,7 +516,8 @@ function ciz(){
       <td class="n"><b>${yuv(g.temperature_2m_max[k])}°</b></td>
       <td class="n">${yuv(g.precipitation_sum[k],1)}${kar}</td>
       <td class="n">${g.precipitation_probability_max[k]==null?"–":`<span class="uzun">%</span>${yuv(g.precipitation_probability_max[k])}`}</td>
-      <td class="n gizle">${g.wind_gusts_10m_max[k]==null?"–":yuv(g.wind_gusts_10m_max[k])+" km/sa"}</td></tr>`;}).join("");
+      <td class="n gizle">${g.wind_gusts_10m_max[k]==null?"–":yuv(g.wind_gusts_10m_max[k])+" km/sa"}</td></tr>`;}).join("") +
+    (dolu < g.time.length ? `<tr><td colspan="8" style="color:var(--soluk);font-size:14px;padding:14px 6px">${esc(MODELLER[model].ad)} ${dolu} günlük tahmin veriyor. Sonraki günler için Otomatik, ECMWF ya da GFS seç.</td></tr>` : "");
 
   grafik();
   favCiz();
@@ -1381,8 +1384,8 @@ async function katmanYukle(){
       $("rdurum").textContent = `${MODELLER[model].ad} haritası yükleniyor…`;
       const v = await izgaraAl(); if(no !== hrt.no) return;
       if(hrt.veri !== v){ hrt.veri = v; const simdi = Date.now(); let en = 0; v.t.forEach((t,i) => { if(Math.abs(t-simdi) < Math.abs(v.t[en]-simdi)) en = i; }); if(!oynuyor) hrt.i = en; }
-      const bos = !v.d[KATMAN[hrt.kat].v];
-      $("rdurum").textContent = bos ? `${MODELLER[model].ad} bu katmanı vermiyor; başka model seç.` : `${MODELLER[model].ad} · kaba ızgara (~125 km), yerel ayrıntı göstermez. Değer için haritaya dokun.`;
+      const say = adimSay(), bos = !say, son = !bos && say < v.t.length ? ` · bu model ${new Date(v.t[say-1]).toLocaleDateString("tr-TR",{day:"numeric",month:"short",weekday:"short"})} gününe kadar` : "";
+      $("rdurum").textContent = bos ? `${MODELLER[model].ad} bu katmanı vermiyor; başka model seç.` : `${MODELLER[model].ad}${son} · kaba ızgara (~125 km), yerel ayrıntı göstermez. Değer için haritaya dokun.`;
     }
     katmanUygula();
   }catch(e){
@@ -1413,6 +1416,11 @@ async function izgaraAl(){
   }
   try{ Object.keys(localStorage).filter(x => x.startsWith("hrt_") && !taze(ls.get(x, null))).forEach(x => localStorage.removeItem(x)); }catch(_){}
   hrt.bellek[an] = v; ls.set(an, v); return v;
+}
+function adimSay(){   // seçili katmanda verisi olan son adıma kadar (ör. ARPEGE ~4 gün)
+  const t = hrt.veri?.d[KATMAN[hrt.kat]?.v]; if(!t) return 0;
+  for(let i=t.length-1;i>=0;i--) if(t[i].filter(v => v != null).length > t[i].length/2) return i+1;
+  return 0;
 }
 function adimDeger(i){
   const o = KATMAN[hrt.kat], t = hrt.veri?.d[o.v]; if(!t) return null;
@@ -1462,7 +1470,9 @@ function alanCiz(d){
 }
 function katmanUygula(){
   const h = radar.harita; if(!h) return;
-  const rad = hrt.kat === "radar", d = rad || !hrt.veri ? null : adimDeger(hrt.i);
+  const rad = hrt.kat === "radar", n = rad ? 0 : adimSay();
+  if(n) hrt.i = Math.min(hrt.i, n-1);
+  const d = n ? adimDeger(hrt.i) : null;
   if(!rad) Object.values(radar.katman).forEach(k => k.setOpacity(0));
   if(hrt.ortu){ hrt.ortu.remove(); hrt.ortu = null; }
   if(hrt.sinir) hrt.sinir.setStyle({color: KATMAN[hrt.kat]?.basamak && getComputedStyle($("rzaman")).color.match(/\d+/)[0] > 128 ? "#b9c8dd" : "#0b1220"});   // koyu zeminde açık çizgi
@@ -1477,16 +1487,16 @@ function katmanUygula(){
   zamanAyarla(); rad ? radarGoster(radar.i) : tahminGoster(hrt.i);
 }
 function zamanAyarla(){
-  const rad = hrt.kat === "radar", n = rad ? radar.kareler.length : (hrt.ortu ? hrt.veri.t.length : 0), k = $("rkaydir");
+  const rad = hrt.kat === "radar", n = rad ? radar.kareler.length : (hrt.ortu ? adimSay() : 0), k = $("rkaydir");
   k.max = Math.max(0, n-1); k.disabled = $("roynat").disabled = !n;
   if(!n) $("rzaman").textContent = "–";
   if(rad || !n){ $("gunser").innerHTML = ""; return; }
-  const say = new Map(); hrt.veri.t.forEach(t => { const g = new Date(t).toDateString(); say.set(g, (say.get(g)||0)+1); });
+  const say = new Map(); hrt.veri.t.slice(0, n).forEach(t => { const g = new Date(t).toDateString(); say.set(g, (say.get(g)||0)+1); });
   $("gunser").innerHTML = [...say].map(([g,a]) => { const x = new Date(g); return `<span style="flex:${a}">${a > 3 ? GUNK[x.getDay()] + `<em> ${x.getDate()}</em>` : ""}</span>`; }).join("");
 }
 function tahminGoster(i){
   if(!hrt.ortu) return;
-  const n = hrt.veri.t.length, o = KATMAN[hrt.kat]; hrt.i = i = (i+n)%n;
+  const n = adimSay(), o = KATMAN[hrt.kat]; hrt.i = i = (i+n)%n;
   const d = adimDeger(i); alanCiz(d);
   if(hrt.veri.k.tr) SEHIRLER.forEach((s,j) => { const v = d[NX*NY+j], e = s.el?.getElement()?.firstChild; if(e) e.innerHTML = `${s[0]}${v == null || (o.basamak && v < o.basamak[0]) ? "" : `<b>${yuv(v, o.ond||0)}${o.b}</b>`}`; });
   $("rkaydir").value = i;
