@@ -660,6 +660,7 @@ function ktablo(){
 const KAR_IKON = '<svg viewBox="0 0 48 48" aria-hidden="true"><g stroke="#3b9be8" stroke-width="3" stroke-linecap="round" fill="none"><path d="M24 4v40M6.7 14l34.6 20M6.7 34l34.6-20"/><path d="M18 8l6 5 6-5M18 40l6-5 6 5M7 21l8-1-3-7M41 27l-8 1 3 7M7 27l8 1-3 7M41 21l-8-1 3-7"/></g></svg>';
 function karKarti(){
   if(!veri) return;
+  const gunS = veri.daily.time.reduce((a,_,n) => veri.daily.temperature_2m_max[n] != null ? n+1 : a, 0);   // modelin gerçekten verdiği gün sayısı
   const g = veri.daily, h = veri.hourly, i = simdiIndeks(h, veri.current);
   const ensKar = t => { if(!kveri || !kveri.ens) return null; const v = Object.values(kveri.ens).map(e => e.gun[t]?.karOlas).filter(x => x != null);
     return v.length ? Math.round(v.reduce((a,b)=>a+b,0)/v.length) : null; };
@@ -668,14 +669,14 @@ function karKarti(){
   const onemli = gunler.filter(x => (x.cm||0) >= 0.1 || (x.ens||0) >= 20);
   const ensMaks = Math.max(-1, ...gunler.map(x => x.ens ?? -1));
   if(!onemli.length){
-    $("kar").innerHTML = `<div class="karyok">${KAR_IKON.replace('viewBox','width="18" height="18" viewBox')}10 gün içinde kar beklenmiyor${ensMaks>=0?` · ensemble'da en yüksek kar olasılığı %${ensMaks}`:""}</div>`; return; }
+    $("kar").innerHTML = `<div class="karyok">${KAR_IKON.replace('viewBox','width="18" height="18" viewBox')}${gunS} gün içinde kar beklenmiyor${ensMaks>=0?` · ensemble'da en yüksek kar olasılığı %${ensMaks}`:""}</div>`; return; }
   const sk = h.snowfall.slice(i+1), j = sk.findIndex(v => (v||0) >= 0.1);
   const ilk = j < 0 ? null : h.time[i+1+j];
   const der = (h.snow_depth||[]).slice(i).filter(v => v != null), derMaks = der.length ? Math.max(...der)*100 : null;
   const gunAd = t => { const d = new Date(t+"T12:00"); return `${GUNK[d.getDay()]} ${d.getDate()}`; };
   $("kar").innerHTML = `<div class="karkart karalan">${KAR_IKON}<div>
     <div class="alt">Kar özeti · ${esc(MODELLER[model].ad)}</div>
-    <div class="buyuk">${toplam >= 0.1 ? `${yuv(toplam,1)} cm <small style="font-size:15px;font-weight:600">10 günde toplam</small>` : "Model kar göstermiyor"}</div>
+    <div class="buyuk">${toplam >= 0.1 ? `${yuv(toplam,1)} cm <small style="font-size:15px;font-weight:600">${gunS} günde toplam</small>` : "Model kar göstermiyor"}</div>
     <div class="alt">${ilk ? `İlk kar: ${new Date(ilk).toLocaleString("tr-TR",{weekday:"long",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}` : "Önümüzdeki saatlerde kar yok"}${derMaks!=null && derMaks>=0.5 ? ` · kar örtüsü en fazla ${yuv(derMaks)} cm` : ""}</div>
     <div class="cipler">${onemli.map(x => `<span class="cip"><b>${gunAd(x.t)}</b> · ${x.cm!=null?yuv(x.cm,1)+" cm":"–"}${x.ens!=null?` · ens %${x.ens}`:""}</span>`).join("")}</div>
   </div></div>`;
