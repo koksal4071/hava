@@ -1339,7 +1339,7 @@ async function haritaKur(){
       $("radar").innerHTML = "";
       const h = radar.harita = L.map("radar", {zoomControl:false, minZoom:4, maxZoom:10, zoomSnap:.25}).setView([39,35.3], 5);
       h.attributionControl.setPrefix(false);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:10, className:"taban",
+      radar.taban = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:10, className:"taban",
         attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(h);
       hrt.isaretler = L.layerGroup().addTo(h);
       const yakin = () => { const z = h.getZoom(), k = $("radar").classList; k.toggle("z5", z < 5.75); k.toggle("z6", z >= 5.75 && z < 6.75); };
@@ -1467,6 +1467,7 @@ function katmanUygula(){
   if(hrt.ortu){ hrt.ortu.remove(); hrt.ortu = null; }
   if(hrt.sinir) hrt.sinir.setStyle({color: KATMAN[hrt.kat]?.basamak && getComputedStyle($("rzaman")).color.match(/\d+/)[0] > 128 ? "#b9c8dd" : "#0b1220"});   // koyu zeminde açık çizgi
   if(hrt.sinir) d ? hrt.sinir.addTo(h) : hrt.sinir.remove();
+  radar.taban.setOpacity(d ? 0 : 1);   // tahmin katmanında kendi sınırlarımız ve şehir adlarımız var, yazılar çakışmasın
   hrt.isaretler.clearLayers();
   if(d){
     const k = hrt.veri.k; hrt.tuval = document.createElement("canvas");
